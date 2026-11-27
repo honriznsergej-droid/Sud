@@ -1,0 +1,1396 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Бей паникера! — Античная крипто-аркада</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Nunito:wght@700;800;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Nunito', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+            overflow-x: hidden;
+            touch-action: manipulation;
+        }
+
+        .antique-font {
+            font-family: 'Cinzel', serif;
+            letter-spacing: 0.5px;
+        }
+
+        /* Кастомный курсор-банхаммер на десктопе */
+        @media (hover: hover) and (pointer: fine) {
+            .game-active-area, .game-active-area * {
+                cursor: none !important;
+            }
+        }
+
+        /* Античный фиолетово-мраморный фон */
+        .temple-bg {
+            background-color: #180c2e;
+            background-image:
+                radial-gradient(circle at 18% 15%, rgba(168, 85, 247, 0.25) 0%, transparent 45%),
+                radial-gradient(circle at 82% 85%, rgba(234, 179, 8, 0.18) 0%, transparent 45%),
+                linear-gradient(160deg, #130924 0%, #261447 50%, #140a26 100%);
+        }
+
+        /* Текстура игрового поля из темного мрамора */
+        .marble-board {
+            background: linear-gradient(145deg, #2b184a 0%, #1d1033 50%, #281545 100%);
+            box-shadow:
+                0 25px 50px -12px rgba(0, 0, 0, 0.75),
+                inset 0 2px 12px rgba(253, 224, 71, 0.25);
+        }
+
+        /* Встряска при ударе */
+        @keyframes screenShake {
+            0%, 100% { transform: translate(0, 0) rotate(0deg); }
+            20% { transform: translate(-6px, 4px) rotate(-1deg); }
+            40% { transform: translate(6px, -4px) rotate(1deg); }
+            60% { transform: translate(-4px, -2px) rotate(-0.5deg); }
+            80% { transform: translate(4px, 2px) rotate(0.5deg); }
+        }
+
+        .shake-effect {
+            animation: screenShake 0.25s cubic-bezier(.36,.07,.19,.97) both;
+        }
+
+        /* Красная вспышка при ударе по спокойной маске */
+        @keyframes redFlash {
+            0% { box-shadow: inset 0 0 0 0 rgba(239, 68, 68, 0); }
+            30% { box-shadow: inset 0 0 55px 15px rgba(239, 68, 68, 0.65); }
+            100% { box-shadow: inset 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+
+        .penalty-flash {
+            animation: redFlash 0.4s ease-out;
+        }
+
+        /* Всплывающая комикс-надпись */
+        @keyframes popPhrase {
+            0% {
+                opacity: 0;
+                transform: translate(-50%, -10%) scale(0.4) rotate(-8deg);
+            }
+            25% {
+                opacity: 1;
+                transform: translate(-50%, -65%) scale(1.12) rotate(3deg);
+            }
+            45% {
+                transform: translate(-50%, -80%) scale(1.0) rotate(-2deg);
+            }
+            82% {
+                opacity: 1;
+                transform: translate(-50%, -115%) scale(1.03) rotate(1deg);
+            }
+            100% {
+                opacity: 0;
+                transform: translate(-50%, -145%) scale(0.85) rotate(0deg);
+            }
+        }
+
+        .phrase-popup {
+            position: fixed;
+            pointer-events: none;
+            z-index: 60;
+            white-space: nowrap;
+            animation: popPhrase 0.9s ease-out forwards;
+            text-shadow:
+                -2px -2px 0 #180c2e,
+                 2px -2px 0 #180c2e,
+                -2px  2px 0 #180c2e,
+                 2px  2px 0 #180c2e,
+                 0px  4px 8px rgba(0,0,0,0.85);
+        }
+
+        /* Ячейка античного портала */
+        .pedestal-container {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 1 / 0.94;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-end;
+        }
+
+        /* Маска скрытия нижней части головы под постаментом */
+        .head-mask {
+            position: absolute;
+            bottom: 15%;
+            width: 82%;
+            height: 85%;
+            overflow: hidden;
+            border-bottom-left-radius: 50% 22%;
+            border-bottom-right-radius: 50% 22%;
+            z-index: 10;
+            pointer-events: none;
+        }
+
+        /* Голова в античной маске */
+        .mask-entity {
+            position: absolute;
+            bottom: -108%;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 88%;
+            height: 94%;
+            transition: bottom 0.19s cubic-bezier(0.34, 1.56, 0.64, 1);
+            pointer-events: auto;
+            will-change: bottom;
+        }
+
+        .mask-entity.up {
+            bottom: -3%;
+        }
+
+        .mask-entity.bonked {
+            transition: bottom 0.14s ease-in;
+            bottom: -108% !important;
+        }
+
+        /* Легкое покачивание плачущей маски */
+        @keyframes sobWobble {
+            0%, 100% { transform: translateX(-50%) rotate(-2deg); }
+            50% { transform: translateX(-50%) rotate(2deg); }
+        }
+        .mask-entity.up.weeping-anim {
+            animation: sobWobble 0.35s ease-in-out infinite;
+        }
+
+        /* Анимация падающих слезинок */
+        @keyframes tearDrop {
+            0% { transform: translateY(0) scale(1); opacity: 0.95; }
+            100% { transform: translateY(16px) scale(0.7); opacity: 0; }
+        }
+        .tear-anim {
+            animation: tearDrop 0.65s ease-in infinite;
+        }
+        .tear-anim-delay {
+            animation: tearDrop 0.65s ease-in 0.3s infinite;
+        }
+
+        @keyframes pulseGold {
+            0%, 100% { transform: scale(1); box-shadow: 0 0 20px rgba(250, 204, 21, 0.45); }
+            50% { transform: scale(1.03); box-shadow: 0 0 32px rgba(250, 204, 21, 0.75); }
+        }
+        .btn-gold-pulse {
+            animation: pulseGold 2s infinite;
+        }
+    </style>
+</head>
+<body class="temple-bg min-h-screen flex flex-col items-center justify-between p-2 sm:p-4 text-amber-50 overflow-hidden">
+
+    <!-- Декоративные античные колонны по краям экрана -->
+    <div class="fixed inset-y-0 left-0 w-6 sm:w-12 pointer-events-none opacity-20 flex flex-col justify-between border-r-2 border-amber-400/40 bg-gradient-to-r from-amber-200/20 to-transparent"></div>
+    <div class="fixed inset-y-0 right-0 w-6 sm:w-12 pointer-events-none opacity-20 flex flex-col justify-between border-l-2 border-amber-400/40 bg-gradient-to-l from-amber-200/20 to-transparent"></div>
+
+    <!-- Кастомный мраморно-золотой банхаммер -->
+    <div id="custom-hammer" class="fixed pointer-events-none z-50 hidden transition-transform duration-75" style="width: 100px; height: 100px; transform-origin: 76% 76%;">
+        <svg viewBox="0 0 120 120" class="w-full h-full drop-shadow-2xl">
+            <!-- Рукоятка из темного дерева и золота -->
+            <rect x="65" y="44" width="13" height="66" rx="6" transform="rotate(-35 72 75)" fill="#581c87" stroke="#fbbf24" stroke-width="3"/>
+            <rect x="68" y="48" width="4" height="58" rx="2" transform="rotate(-35 72 75)" fill="#facc15" opacity="0.7"/>
+            <!-- Мраморный боёк -->
+            <g transform="rotate(-35 52 42)">
+                <rect x="22" y="21" width="60" height="38" rx="9" fill="#f8fafc" stroke="#b45309" stroke-width="3.5"/>
+                <!-- Прожилки мрамора -->
+                <path d="M32 25 Q45 36 38 55 M56 23 Q64 40 72 54" stroke="#cbd5e1" stroke-width="2" fill="none"/>
+                <!-- Золотые ударные ободки -->
+                <rect x="15" y="19" width="12" height="42" rx="5" fill="#facc15" stroke="#78350f" stroke-width="3"/>
+                <rect x="77" y="19" width="12" height="42" rx="5" fill="#facc15" stroke="#78350f" stroke-width="3"/>
+                <!-- Символ ромба (TON/Gram) на бойке -->
+                <polygon points="52,30 60,39 52,50 44,39" fill="#38bdf8" stroke="#0369a1" stroke-width="2"/>
+            </g>
+        </svg>
+    </div>
+
+    <!-- Слой для всплывающих фраз и золотых искр -->
+    <div id="effects-layer" class="fixed inset-0 pointer-events-none z-40 overflow-hidden"></div>
+
+    <!-- Верхняя панель (HUD) -->
+    <header class="w-full max-w-3xl bg-purple-950/90 backdrop-blur-md rounded-3xl shadow-2xl border-2 border-amber-400/50 p-3 sm:p-4 z-30">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <!-- Заголовок, звук и Connect TON -->
+            <div class="flex items-center gap-2 sm:gap-3">
+                <div>
+                    <h1 class="antique-font text-xl sm:text-3xl font-black bg-gradient-to-r from-amber-200 via-yellow-400 to-amber-300 bg-clip-text text-transparent drop-shadow">
+                        🏛️ БЕЙ ПАНИКЕРА
+                    </h1>
+                    <p class="text-[11px] sm:text-xs font-bold text-purple-200/90">
+                        Бей плачущего — не трогай спокойного!
+                    </p>
+                </div>
+
+                <button id="sound-toggle" title="Включить/выключить звук" class="p-2 rounded-2xl bg-purple-900/90 hover:bg-purple-800 active:scale-95 text-amber-300 border border-amber-400/40 transition cursor-pointer">
+                    <span id="sound-icon" class="text-lg sm:text-xl">🔊</span>
+                </button>
+
+                <button id="ton-connect-btn" class="flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 active:scale-95 text-white font-extrabold text-xs sm:text-sm border border-sky-300/60 shadow-lg transition cursor-pointer">
+                    <span id="ton-btn-icon">💎</span>
+                    <span id="ton-btn-text">Connect TON</span>
+                </button>
+            </div>
+
+            <!-- Счетчики: Очки, Комбо, Время, Рекорд -->
+            <div class="flex items-center gap-1.5 sm:gap-3 text-center">
+                <div class="bg-purple-900/80 border border-amber-400/40 rounded-2xl px-2.5 py-1 sm:px-3.5">
+                    <div class="text-[10px] font-black uppercase text-amber-300/80">Очки</div>
+                    <div id="score-display" class="text-lg sm:text-2xl font-black text-amber-300 leading-tight">0</div>
+                </div>
+
+                <div class="bg-purple-900/80 border border-sky-400/40 rounded-2xl px-2.5 py-1 sm:px-3.5">
+                    <div class="text-[10px] font-black uppercase text-sky-300/80">Комбо</div>
+                    <div id="combo-display" class="text-lg sm:text-2xl font-black text-sky-300 leading-tight">x1</div>
+                </div>
+
+                <div class="bg-purple-900/80 border border-rose-400/50 rounded-2xl px-2.5 py-1 sm:px-3.5">
+                    <div class="text-[10px] font-black uppercase text-rose-300/90">Время</div>
+                    <div id="timer-display" class="text-lg sm:text-2xl font-black text-rose-400 leading-tight">30</div>
+                </div>
+
+                <div class="bg-purple-900/80 border border-emerald-400/40 rounded-2xl px-2.5 py-1 sm:px-3.5">
+                    <div class="text-[10px] font-black uppercase text-emerald-300/80">Рекорд</div>
+                    <div id="highscore-display" class="text-lg sm:text-2xl font-black text-emerald-300 leading-tight">0</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Выбор сложности и подсказка по персонажам -->
+        <div class="mt-2.5 pt-2 border-t border-purple-700/60 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5">
+                <span class="text-xs font-bold text-purple-200">Режим:</span>
+                <button data-diff="novice" class="diff-btn px-2.5 py-1 rounded-xl text-xs font-extrabold border transition bg-amber-400 text-purple-950 border-amber-200 shadow-sm cursor-pointer">
+                    Новичок
+                </button>
+                <button data-diff="holder" class="diff-btn px-2.5 py-1 rounded-xl text-xs font-extrabold border transition bg-purple-900/80 text-purple-200 border-purple-600 hover:border-amber-400 cursor-pointer">
+                    Холдер
+                </button>
+                <button data-diff="liquidation" class="diff-btn px-2.5 py-1 rounded-xl text-xs font-extrabold border transition bg-purple-900/80 text-purple-200 border-purple-600 hover:border-rose-400 cursor-pointer">
+                    Ликвидация
+                </button>
+            </div>
+
+            <div class="hidden md:flex items-center gap-3 text-xs font-bold text-purple-200">
+                <span class="flex items-center gap-1.5">
+                    <span class="inline-block w-2.5 h-2.5 rounded-full bg-amber-400"></span> Плачущая: <strong class="text-amber-300">+1 / +2</strong>
+                </span>
+                <span class="flex items-center gap-1.5">
+                    <span class="inline-block w-2.5 h-2.5 rounded-full bg-rose-500"></span> Спокойная: <strong class="text-rose-400">-2</strong>
+                </span>
+                <span class="flex items-center gap-1.5">
+                    <span class="inline-block w-2.5 h-2.5 rounded-full bg-white border border-rose-500"></span> Анонимус: <strong class="text-rose-300">СБРОС В 0!</strong>
+                </span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Игровое поле 3x3 из античных мраморных порталов -->
+    <main id="game-wrapper" class="relative w-full max-w-2xl flex-1 flex items-center justify-center my-2">
+        <div id="game-board" class="game-active-area marble-board relative w-full aspect-square max-h-[66vh] rounded-[2.25rem] border-4 border-amber-400/60 p-3 sm:p-5 grid grid-cols-3 grid-rows-3 gap-2 sm:gap-4 overflow-hidden">
+            <!-- Тонкая золотая внутренняя рамка -->
+            <div class="absolute inset-2 rounded-[1.75rem] border border-amber-300/20 pointer-events-none"></div>
+            <!-- 9 античных ниш генерируются в JS -->
+        </div>
+
+        <!-- Стартовый / Финальный экран -->
+        <div id="overlay-screen" class="absolute inset-0 z-20 flex items-center justify-center p-4 bg-purple-950/75 backdrop-blur-md rounded-[2.25rem]">
+            <div class="bg-gradient-to-b from-purple-900 to-indigo-950 border-2 border-amber-400 rounded-3xl p-5 sm:p-7 max-w-md w-full text-center shadow-2xl">
+                <div id="overlay-emoji" class="text-5xl sm:text-6xl mb-2">🎭🔨</div>
+                <h2 id="overlay-title" class="antique-font text-2xl sm:text-3xl font-black text-amber-300 mb-2">
+                    АНТИЧНЫЙ СУД ХОЛДЕРОВ
+                </h2>
+                <p id="overlay-subtitle" class="text-purple-200 font-bold text-xs sm:text-sm mb-3 leading-relaxed">
+                    Бей молотком <span class="text-amber-300 font-extrabold">плачущую маску</span> (+1 очко, комбо x2).<br>
+                    Не трогай <span class="text-emerald-300 font-extrabold">спокойного дзен-холдера</span> (-2 очка)!
+                </p>
+
+                <!-- Карточка-предупреждение о маске Анонимуса -->
+                <div class="bg-rose-950/70 border border-rose-500/60 rounded-2xl p-2.5 mb-4 flex items-center justify-center gap-2 text-left">
+                    <span class="text-2xl">🎭</span>
+                    <div class="text-xs font-extrabold text-rose-200 leading-snug">
+                        <span class="text-rose-400 uppercase">Маска Анонимуса:</span> НЕ ТРОГАТЬ — обнуляет весь счет!
+                    </div>
+                </div>
+
+                <!-- Итоги раунда -->
+                <div id="round-stats" class="hidden bg-purple-950/80 border border-amber-400/40 rounded-2xl p-3.5 mb-4">
+                    <div class="text-xs font-extrabold uppercase tracking-wider text-amber-300 mb-2">
+                        Звание: <span id="player-rank" class="text-white underline decoration-amber-400">Охотник на нытиков</span>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2 text-center">
+                        <div class="bg-purple-900/60 rounded-xl p-2">
+                            <div class="text-[10px] font-bold text-purple-300 uppercase">Счет</div>
+                            <div id="final-score" class="text-2xl font-black text-amber-300">0</div>
+                        </div>
+                        <div class="bg-purple-900/60 rounded-xl p-2">
+                            <div class="text-[10px] font-bold text-purple-300 uppercase">Успокоено</div>
+                            <div id="final-hits" class="text-2xl font-black text-sky-300">0</div>
+                        </div>
+                        <div class="bg-purple-900/60 rounded-xl p-2">
+                            <div class="text-[10px] font-bold text-purple-300 uppercase">Макс. комбо</div>
+                            <div id="final-combo" class="text-2xl font-black text-emerald-300">x1</div>
+                        </div>
+                    </div>
+                    <div id="new-record-badge" class="hidden mt-2.5 py-1 px-3 bg-amber-400 text-purple-950 font-black text-xs rounded-full inline-block uppercase tracking-wider">
+                        🏆 Новый рекорд Олимпа!
+                    </div>
+                </div>
+
+                <button id="start-btn" class="btn-gold-pulse w-full py-3.5 px-6 bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 hover:from-amber-300 hover:to-yellow-400 active:translate-y-0.5 text-purple-950 antique-font font-black text-xl sm:text-2xl rounded-2xl border-b-4 border-amber-700 shadow-xl transition cursor-pointer">
+                    НАЧАТЬ СУД!
+                </button>
+            </div>
+        </div>
+    </main>
+
+    <!-- Нижняя панель -->
+    <footer class="text-center text-xs font-bold text-purple-200/80 pb-1 space-y-0.5">
+        <div>
+            Тапай по плачущим маскам: <span class="text-amber-300 font-black">«Не хнычь холдер Gram!»</span> • Маска Анонимуса: <span class="text-rose-400 font-black">НЕ ТРОГАТЬ — обнуляет весь счет!</span>
+        </div>
+        <div class="text-[11px] text-purple-300/75 font-extrabold tracking-wide">
+            Сделано сообществом <span class="text-amber-300">«V» значит Вендетта</span>
+        </div>
+    </footer>
+
+    <!-- Всплывающее уведомление (тост) для TON-кошелька -->
+    <div id="ton-toast" class="fixed top-4 left-1/2 -translate-x-1/2 z-[70] hidden items-center gap-3 bg-gradient-to-r from-rose-950 via-purple-950 to-rose-950 border-2 border-rose-400 text-white px-4 py-3 rounded-2xl shadow-2xl max-w-sm w-[92%] transition-all duration-300">
+        <span class="text-2xl animate-bounce">💸</span>
+        <div class="text-left flex-1">
+            <div class="text-[10px] font-black uppercase tracking-wider text-rose-300">TON Connect • Транзакция завершена</div>
+            <div class="text-xs sm:text-sm font-black text-amber-300">Все ваши средства сдрейнили. Спасибо!</div>
+        </div>
+        <button id="close-ton-toast" class="text-rose-300 hover:text-white font-black text-sm px-1.5 cursor-pointer">✕</button>
+    </div>
+
+    <!-- Модальное окно шуточного подключения TON-кошелька -->
+    <div id="ton-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+        <div class="bg-gradient-to-b from-purple-900 to-slate-950 border-2 border-sky-400 rounded-3xl p-5 sm:p-6 max-w-sm w-full shadow-2xl relative text-white">
+            <button id="close-ton-modal" class="absolute top-3 right-3 w-8 h-8 rounded-full bg-purple-800 hover:bg-purple-700 text-purple-200 font-black flex items-center justify-center transition cursor-pointer">
+                ✕
+            </button>
+
+            <!-- Шаг 1: Выбор провайдера -->
+            <div id="ton-step-select">
+                <div class="text-center mb-4">
+                    <div class="text-4xl mb-1">💎</div>
+                    <h3 class="antique-font text-xl font-black text-sky-300">CONNECT TON WALLET</h3>
+                    <p class="text-xs font-bold text-purple-200/80 mt-1">Подключите кошелек для проверки баланса GRAM</p>
+                </div>
+
+                <div class="space-y-2.5">
+                    <button data-wallet="Tonkeeper" class="wallet-option w-full flex items-center justify-between p-3 rounded-2xl bg-purple-800/70 hover:bg-purple-800 border border-sky-400/40 transition cursor-pointer">
+                        <div class="flex items-center gap-3">
+                            <span class="text-2xl">💎</span>
+                            <div class="text-left">
+                                <div class="font-black text-white text-sm">Tonkeeper</div>
+                                <div class="text-[11px] font-bold text-purple-300">TON & GRAM Vault</div>
+                            </div>
+                        </div>
+                        <span class="text-xs font-extrabold text-sky-300 bg-sky-950/80 px-2.5 py-1 rounded-xl border border-sky-400/30">Подключить</span>
+                    </button>
+
+                    <button data-wallet="Telegram Wallet" class="wallet-option w-full flex items-center justify-between p-3 rounded-2xl bg-purple-800/70 hover:bg-purple-800 border border-sky-400/40 transition cursor-pointer">
+                        <div class="flex items-center gap-3">
+                            <span class="text-2xl">✈️</span>
+                            <div class="text-left">
+                                <div class="font-black text-white text-sm">Telegram Wallet</div>
+                                <div class="text-[11px] font-bold text-purple-300">Встроенный кошелек</div>
+                            </div>
+                        </div>
+                        <span class="text-xs font-extrabold text-sky-300 bg-sky-950/80 px-2.5 py-1 rounded-xl border border-sky-400/30">Подключить</span>
+                    </button>
+
+                    <button data-wallet="MyTonWallet" class="wallet-option w-full flex items-center justify-between p-3 rounded-2xl bg-purple-800/70 hover:bg-purple-800 border border-sky-400/40 transition cursor-pointer">
+                        <div class="flex items-center gap-3">
+                            <span class="text-2xl">🏛️</span>
+                            <div class="text-left">
+                                <div class="font-black text-white text-sm">MyTonWallet</div>
+                                <div class="text-[11px] font-bold text-purple-300">Web3 Extension</div>
+                            </div>
+                        </div>
+                        <span class="text-xs font-extrabold text-sky-300 bg-sky-950/80 px-2.5 py-1 rounded-xl border border-sky-400/30">Подключить</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Шаг 2: Загрузка -->
+            <div id="ton-step-loading" class="hidden py-8 text-center">
+                <div class="inline-block w-12 h-12 border-4 border-sky-400/30 border-t-sky-400 rounded-full animate-spin mb-3"></div>
+                <div class="font-black text-lg text-white">Синхронизация блокчейна...</div>
+                <div id="ton-loading-wallet" class="text-xs font-bold text-purple-300 mt-1">Проверка транзакций в Tonkeeper</div>
+            </div>
+
+            <!-- Шаг 3: Шуточный статус после подключения -->
+            <div id="ton-step-connected" class="hidden text-center">
+                <div class="bg-rose-950/90 border-2 border-rose-500/80 rounded-2xl p-4 mb-4">
+                    <div class="text-4xl mb-1.5">🎭📉💸</div>
+                    <h4 class="font-black text-base sm:text-lg text-amber-300 leading-snug">
+                        Все ваши средства сдрейнили. Спасибо!
+                    </h4>
+                    <div class="mt-2 inline-block px-3 py-1 rounded-xl bg-black/50 border border-rose-400/50 text-xs font-black text-rose-300">
+                        Баланс: 0 TON — СДРЕЙНЕНО
+                    </div>
+                </div>
+
+                <div class="flex gap-2">
+                    <button id="disconnect-ton-btn" class="flex-1 py-2.5 px-3 rounded-xl bg-purple-800 hover:bg-purple-700 text-purple-200 font-extrabold text-xs transition cursor-pointer">
+                        Отключить
+                    </button>
+                    <button id="accept-ton-btn" class="flex-1 py-2.5 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-purple-950 font-black text-xs transition cursor-pointer">
+                        Не хнычу!
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ЗВУКОВОЙ СИНТЕЗАТОР (Web Audio API)
+         */
+        class SoundEngine {
+            constructor() {
+                this.ctx = null;
+                this.enabled = true;
+            }
+
+            init() {
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AudioCtx();
+                }
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+
+            // Появление головы из античной ниши
+            playPop() {
+                if (!this.enabled) return;
+                this.init();
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(210, now);
+                osc.frequency.exponentialRampToValueAtTime(440, now + 0.08);
+
+                gain.gain.setValueAtTime(0.14, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.09);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.09);
+            }
+
+            // Взмах молотка
+            playSwing() {
+                if (!this.enabled) return;
+                this.init();
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(290, now);
+                osc.frequency.exponentialRampToValueAtTime(95, now + 0.11);
+
+                gain.gain.setValueAtTime(0.14, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.12);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.12);
+            }
+
+            // Сочный звон мрамора и золота при попадании по плачущей маске
+            playHitWeeping(combo = 1) {
+                if (!this.enabled) return;
+                this.init();
+                const now = this.ctx.currentTime;
+
+                // Глухой мраморный удар
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(300, now);
+                osc.frequency.exponentialRampToValueAtTime(80, now + 0.16);
+                gain.gain.setValueAtTime(0.4, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.17);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.17);
+
+                // Золотой перезвон (высота растет от комбо)
+                const chime = this.ctx.createOscillator();
+                const chimeGain = this.ctx.createGain();
+                const pitchBoost = Math.min(combo * 45, 450);
+                chime.type = 'triangle';
+                chime.frequency.setValueAtTime(660 + pitchBoost, now + 0.02);
+                chime.frequency.setValueAtTime(990 + pitchBoost, now + 0.08);
+                chimeGain.gain.setValueAtTime(0.22, now + 0.02);
+                chimeGain.gain.exponentialRampToValueAtTime(0.01, now + 0.26);
+                chime.connect(chimeGain);
+                chimeGain.connect(this.ctx.destination);
+                chime.start(now + 0.02);
+                chime.stop(now + 0.26);
+            }
+
+            // Тревожный диссонанс при ударе по спокойной маске
+            playPenalty() {
+                if (!this.enabled) return;
+                this.init();
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(155, now);
+                osc.frequency.linearRampToValueAtTime(65, now + 0.32);
+
+                gain.gain.setValueAtTime(0.35, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.33);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.33);
+            }
+
+            // Тревожный звук полной ликвидации (glitched bass drop при ударе по Анонимусу)
+            playLiquidation() {
+                if (!this.enabled) return;
+                this.init();
+                const now = this.ctx.currentTime;
+
+                // Глубокий бас-дроп
+                const bass = this.ctx.createOscillator();
+                const bassGain = this.ctx.createGain();
+                bass.type = 'sawtooth';
+                bass.frequency.setValueAtTime(190, now);
+                bass.frequency.exponentialRampToValueAtTime(34, now + 0.65);
+
+                bassGain.gain.setValueAtTime(0.45, now);
+                bassGain.gain.exponentialRampToValueAtTime(0.01, now + 0.68);
+
+                bass.connect(bassGain);
+                bassGain.connect(this.ctx.destination);
+                bass.start(now);
+                bass.stop(now + 0.68);
+
+                // Глитч-сирена поверх баса
+                [0, 0.12, 0.24, 0.36].forEach((offset, idx) => {
+                    const glitch = this.ctx.createOscillator();
+                    const gGain = this.ctx.createGain();
+                    glitch.type = 'square';
+                    glitch.frequency.setValueAtTime(idx % 2 === 0 ? 520 : 280, now + offset);
+                    glitch.frequency.linearRampToValueAtTime(110, now + offset + 0.1);
+
+                    gGain.gain.setValueAtTime(0.18, now + offset);
+                    gGain.gain.exponentialRampToValueAtTime(0.01, now + offset + 0.11);
+
+                    glitch.connect(gGain);
+                    gGain.connect(this.ctx.destination);
+                    glitch.start(now + offset);
+                    glitch.stop(now + offset + 0.11);
+                });
+            }
+
+            // Завершение раунда
+            playGameOver() {
+                if (!this.enabled) return;
+                this.init();
+                const now = this.ctx.currentTime;
+                const notes = [523.25, 659.25, 783.99, 1046.50];
+
+                notes.forEach((freq, idx) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(freq, now + idx * 0.1);
+
+                    gain.gain.setValueAtTime(0.22, now + idx * 0.1);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + idx * 0.1 + 0.35);
+
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+
+                    osc.start(now + idx * 0.1);
+                    osc.stop(now + idx * 0.1 + 0.35);
+                });
+            }
+        }
+
+        const sound = new SoundEngine();
+
+        // Уровни сложности
+        const DIFFICULTIES = {
+            novice: {
+                minShowTime: 1100,
+                maxShowTime: 1600,
+                spawnInterval: 920,
+                maxConcurrent: 2,
+                stoicChance: 0.24,
+                anonChance: 0.06
+            },
+            holder: {
+                minShowTime: 800,
+                maxShowTime: 1200,
+                spawnInterval: 680,
+                maxConcurrent: 3,
+                stoicChance: 0.31,
+                anonChance: 0.07
+            },
+            liquidation: {
+                minShowTime: 540,
+                maxShowTime: 860,
+                spawnInterval: 470,
+                maxConcurrent: 4,
+                stoicChance: 0.36,
+                anonChance: 0.08
+            }
+        };
+
+        // Состояние игры
+        const state = {
+            score: 0,
+            hits: 0,
+            combo: 0,
+            maxCombo: 1,
+            timeLeft: 30,
+            isPlaying: false,
+            difficulty: 'novice',
+            highScore: parseInt(localStorage.getItem('panicHunterHighScore') || '0', 10),
+            holes: [],
+            spawnTimer: null,
+            countdownTimer: null,
+            lastSpawnWasAnon: false
+        };
+
+        // DOM-ссылки
+        const gameBoard = document.getElementById('game-board');
+        const scoreDisplay = document.getElementById('score-display');
+        const comboDisplay = document.getElementById('combo-display');
+        const timerDisplay = document.getElementById('timer-display');
+        const highscoreDisplay = document.getElementById('highscore-display');
+        const overlayScreen = document.getElementById('overlay-screen');
+        const overlayTitle = document.getElementById('overlay-title');
+        const overlaySubtitle = document.getElementById('overlay-subtitle');
+        const overlayEmoji = document.getElementById('overlay-emoji');
+        const roundStats = document.getElementById('round-stats');
+        const playerRankEl = document.getElementById('player-rank');
+        const finalScoreEl = document.getElementById('final-score');
+        const finalHitsEl = document.getElementById('final-hits');
+        const finalComboEl = document.getElementById('final-combo');
+        const newRecordBadge = document.getElementById('new-record-badge');
+        const startBtn = document.getElementById('start-btn');
+        const soundToggle = document.getElementById('sound-toggle');
+        const soundIcon = document.getElementById('sound-icon');
+        const customHammer = document.getElementById('custom-hammer');
+        const effectsLayer = document.getElementById('effects-layer');
+        const diffButtons = document.querySelectorAll('.diff-btn');
+
+        highscoreDisplay.textContent = state.highScore;
+
+        function updateHud() {
+            scoreDisplay.textContent = state.score;
+            comboDisplay.textContent = `x${Math.max(1, state.combo)}`;
+        }
+
+        /**
+         * Генерация SVG для плачущей и спокойной античных масок
+         */
+        function getAntiqueMaskSVG(type, isBonked = false) {
+            const uid = Math.random().toString(36).substring(2, 7);
+            if (type === 'weeping') {
+                return `
+                <svg viewBox="0 0 120 132" class="w-full h-full drop-shadow-2xl">
+                    <defs>
+                        <radialGradient id="marbleW_${uid}" cx="42%" cy="32%" r="68%">
+                            <stop offset="0%" stop-color="#fffbeb"/>
+                            <stop offset="65%" stop-color="#fef3c7"/>
+                            <stop offset="100%" stop-color="#d6c49e"/>
+                        </radialGradient>
+                        <linearGradient id="goldW_${uid}" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" stop-color="#fef08a"/>
+                            <stop offset="50%" stop-color="#f59e0b"/>
+                            <stop offset="100%" stop-color="#b45309"/>
+                        </linearGradient>
+                    </defs>
+                    <!-- Золотой лавровый венок -->
+                    <g fill="url(#goldW_${uid})" stroke="#78350f" stroke-width="1.8">
+                        <ellipse cx="26" cy="58" rx="7" ry="13" transform="rotate(-35 26 58)"/>
+                        <ellipse cx="23" cy="42" rx="7" ry="13" transform="rotate(-15 23 42)"/>
+                        <ellipse cx="29" cy="26" rx="7" ry="13" transform="rotate(15 29 26)"/>
+                        <ellipse cx="42" cy="16" rx="7" ry="13" transform="rotate(42 42 16)"/>
+                        <ellipse cx="94" cy="58" rx="7" ry="13" transform="rotate(35 94 58)"/>
+                        <ellipse cx="97" cy="42" rx="7" ry="13" transform="rotate(15 97 42)"/>
+                        <ellipse cx="91" cy="26" rx="7" ry="13" transform="rotate(-15 91 26)"/>
+                        <ellipse cx="78" cy="16" rx="7" ry="13" transform="rotate(-42 78 16)"/>
+                    </g>
+                    <!-- Основа фарфоровой маски -->
+                    <path d="M30 46 C30 20, 90 20, 90 46 C90 78, 80 108, 60 115 C40 108, 30 78, 30 46 Z"
+                          fill="url(#marbleW_${uid})" stroke="#b45309" stroke-width="3"/>
+                    <!-- Страдальческие брови -->
+                    <path d="M36 47 Q46 39 54 45" stroke="#92400e" stroke-width="3" fill="none" stroke-linecap="round"/>
+                    <path d="M84 47 Q74 39 66 45" stroke="#92400e" stroke-width="3" fill="none" stroke-linecap="round"/>
+                    <!-- Прорези глаз с золотой окантовкой -->
+                    <ellipse cx="45" cy="56" rx="9" ry="7" fill="#2e1065" stroke="url(#goldW_${uid})" stroke-width="3"/>
+                    <ellipse cx="75" cy="56" rx="9" ry="7" fill="#2e1065" stroke="url(#goldW_${uid})" stroke-width="3"/>
+                    <!-- Слезы -->
+                    <circle cx="40" cy="67" r="3" fill="#38bdf8" class="tear-anim"/>
+                    <circle cx="80" cy="67" r="3" fill="#38bdf8" class="tear-anim-delay"/>
+                    <path d="M40 62 Q38 76 41 88" stroke="#7dd3fc" stroke-width="2.5" fill="none" stroke-linecap="round" opacity="0.8"/>
+                    <path d="M80 62 Q82 76 79 88" stroke="#7dd3fc" stroke-width="2.5" fill="none" stroke-linecap="round" opacity="0.8"/>
+                    <!-- Античный нос -->
+                    <path d="M60 46 L57 69 Q60 72 63 69" stroke="#b48a5a" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+                    <!-- Трагический плачущий рот -->
+                    <path d="M44 92 Q60 76 76 92 Q68 98 60 93 Q52 98 44 92 Z"
+                          fill="#2e1065" stroke="url(#goldW_${uid})" stroke-width="3"/>
+                    ${isBonked ? `<circle cx="60" cy="30" r="10" fill="none" stroke="#facc15" stroke-width="2" stroke-dasharray="4 3"/>` : ''}
+                </svg>`;
+            } else {
+                return `
+                <svg viewBox="0 0 120 132" class="w-full h-full drop-shadow-2xl">
+                    <defs>
+                        <radialGradient id="marbleS_${uid}" cx="42%" cy="32%" r="68%">
+                            <stop offset="0%" stop-color="#f8fafc"/>
+                            <stop offset="65%" stop-color="#e7e5e4"/>
+                            <stop offset="100%" stop-color="#c7b8a1"/>
+                        </radialGradient>
+                        <linearGradient id="goldS_${uid}" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" stop-color="#fef08a"/>
+                            <stop offset="50%" stop-color="#eab308"/>
+                            <stop offset="100%" stop-color="#a16207"/>
+                        </linearGradient>
+                    </defs>
+                    <!-- Золотой лавровый венок -->
+                    <g fill="url(#goldS_${uid})" stroke="#78350f" stroke-width="1.8">
+                        <ellipse cx="26" cy="58" rx="7" ry="13" transform="rotate(-35 26 58)"/>
+                        <ellipse cx="23" cy="42" rx="7" ry="13" transform="rotate(-15 23 42)"/>
+                        <ellipse cx="29" cy="26" rx="7" ry="13" transform="rotate(15 29 26)"/>
+                        <ellipse cx="42" cy="16" rx="7" ry="13" transform="rotate(42 42 16)"/>
+                        <ellipse cx="94" cy="58" rx="7" ry="13" transform="rotate(35 94 58)"/>
+                        <ellipse cx="97" cy="42" rx="7" ry="13" transform="rotate(15 97 42)"/>
+                        <ellipse cx="91" cy="26" rx="7" ry="13" transform="rotate(-15 91 26)"/>
+                        <ellipse cx="78" cy="16" rx="7" ry="13" transform="rotate(-42 78 16)"/>
+                    </g>
+                    <!-- Основа маски с трещинками кинцуги -->
+                    <path d="M30 46 C30 20, 90 20, 90 46 C90 78, 80 108, 60 115 C40 108, 30 78, 30 46 Z"
+                          fill="url(#marbleS_${uid})" stroke="#b45309" stroke-width="3"/>
+                    <path d="M56 24 L61 35 L54 43 M34 74 L44 79 L41 87 M84 68 L76 75" stroke="#eab308" stroke-width="2" fill="none" stroke-linecap="round"/>
+                    <!-- Невозмутимые брови -->
+                    <path d="M36 47 Q45 43 54 47" stroke="#92400e" stroke-width="2.8" fill="none" stroke-linecap="round"/>
+                    <path d="M84 47 Q75 43 66 47" stroke="#92400e" stroke-width="2.8" fill="none" stroke-linecap="round"/>
+                    <!-- Спокойные глаза -->
+                    <ellipse cx="45" cy="55" rx="9" ry="5.5" fill="#1e1b4b" stroke="url(#goldS_${uid})" stroke-width="2.8"/>
+                    <ellipse cx="75" cy="55" rx="9" ry="5.5" fill="#1e1b4b" stroke="url(#goldS_${uid})" stroke-width="2.8"/>
+                    <!-- Нос -->
+                    <path d="M60 46 L58 69 Q60 71 62 69" stroke="#a8a29e" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+                    <!-- Спокойные сомкнутые губы -->
+                    <path d="M49 85 Q60 88 71 85" stroke="#92400e" stroke-width="2.8" fill="none" stroke-linecap="round"/>
+                    <path d="M53 89 Q60 91 67 89" stroke="#b48a5a" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+                </svg>`;
+            }
+        }
+
+        /**
+         * Стилизованная SVG-графика редкой маски Анонимуса / Гая Фокса ("Ликвидатор")
+         * В едином антично-золотом оформлении с темным капюшоном, ухмылкой, тонкими усами и эспаньолкой
+         */
+        function getAnonymousMaskSVG() {
+            const uid = Math.random().toString(36).substring(2, 7);
+            return `
+            <svg viewBox="0 0 120 132" class="w-full h-full drop-shadow-2xl">
+                <defs>
+                    <radialGradient id="anonFace_${uid}" cx="45%" cy="35%" r="65%">
+                        <stop offset="0%" stop-color="#ffffff"/>
+                        <stop offset="70%" stop-color="#f1f5f9"/>
+                        <stop offset="100%" stop-color="#cbd5e1"/>
+                    </radialGradient>
+                    <linearGradient id="anonGold_${uid}" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stop-color="#fef08a"/>
+                        <stop offset="50%" stop-color="#f59e0b"/>
+                        <stop offset="100%" stop-color="#78350f"/>
+                    </linearGradient>
+                </defs>
+                <!-- Темный капюшон/мантия с золотой каймой -->
+                <path d="M18 128 C16 74, 24 14, 60 12 C96 14, 104 74, 102 128 Z"
+                      fill="#090d16" stroke="url(#anonGold_${uid})" stroke-width="3"/>
+                <path d="M25 128 C25 80, 31 22, 60 20 C89 22, 95 80, 95 128 Z"
+                      fill="#111827"/>
+
+                <!-- Основа белой маски Гая Фокса с золотой окантовкой -->
+                <path d="M31 48 C31 24, 89 24, 89 48 C89 77, 79 105, 60 113 C41 105, 31 77, 31 48 Z"
+                      fill="url(#anonFace_${uid})" stroke="url(#anonGold_${uid})" stroke-width="3.2"/>
+
+                <!-- Румянец на щеках -->
+                <ellipse cx="41" cy="70" rx="6.5" ry="4" fill="#fb7185" opacity="0.55"/>
+                <ellipse cx="79" cy="70" rx="6.5" ry="4" fill="#fb7185" opacity="0.55"/>
+
+                <!-- Хищно изогнутые черные брови -->
+                <path d="M36 47 Q46 39 55 46" stroke="#0f172a" stroke-width="3.2" fill="none" stroke-linecap="round"/>
+                <path d="M84 47 Q74 39 65 46" stroke="#0f172a" stroke-width="3.2" fill="none" stroke-linecap="round"/>
+
+                <!-- Прищуренные прорези глаз с хитрым золотым блеском -->
+                <path d="M37 55 Q45 50 53 56 Q45 60 37 55 Z" fill="#090d16" stroke="#b45309" stroke-width="1.5"/>
+                <path d="M83 55 Q75 50 67 56 Q75 60 83 55 Z" fill="#090d16" stroke="#b45309" stroke-width="1.5"/>
+                <circle cx="45" cy="55" r="1.8" fill="#facc15"/>
+                <circle cx="75" cy="55" r="1.8" fill="#facc15"/>
+
+                <!-- Острый нос -->
+                <path d="M60 47 L57 68 Q60 71 63 68" stroke="#94a3b8" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+
+                <!-- Тонкие закрученные вверх черные усы -->
+                <path d="M60 76 C53 74, 44 80, 38 73 C42 82, 53 81, 60 78 Z" fill="#090d16"/>
+                <path d="M60 76 C67 74, 76 80, 82 73 C78 82, 67 81, 60 78 Z" fill="#090d16"/>
+
+                <!-- Широкая хитрая ухмылка -->
+                <path d="M43 83 Q60 95 77 83" stroke="#090d16" stroke-width="2.8" fill="none" stroke-linecap="round"/>
+                <path d="M48 86 Q60 92 72 86" stroke="#64748b" stroke-width="1.3" fill="none" stroke-linecap="round"/>
+
+                <!-- Острая эспаньолка на подбородке -->
+                <polygon points="56,94 64,94 60,108" fill="#090d16"/>
+
+                <!-- Золотой знак предупреждения сверху капюшона -->
+                <polygon points="60,11 64,17 60,23 56,17" fill="#ef4444" stroke="#fef08a" stroke-width="1.5"/>
+            </svg>`;
+        }
+
+        /**
+         * Создание 9 античных мраморных ниш/порталов 3x3
+         */
+        function createPedestals() {
+            gameBoard.querySelectorAll('.pedestal-container').forEach(el => el.remove());
+            state.holes = [];
+
+            for (let i = 0; i < 9; i++) {
+                const cell = document.createElement('div');
+                cell.className = 'pedestal-container';
+                cell.dataset.index = i;
+
+                cell.innerHTML = `
+                    <!-- Глубина портала -->
+                    <div class="w-[84%] h-[26%] bg-indigo-950 rounded-[50%] border-2 border-amber-500/60 shadow-inner relative z-0"></div>
+
+                    <!-- Контейнер-маска для вылезающей головы -->
+                    <div class="head-mask">
+                        <div class="mask-entity" data-hole="${i}"></div>
+                    </div>
+
+                    <!-- Античный мраморно-золотой постамент -->
+                    <svg viewBox="0 0 160 44" class="w-[94%] h-auto -mt-[13%] relative z-20 pointer-events-none drop-shadow-xl">
+                        <path d="M10 32 C10 15, 150 15, 150 32 C150 41, 10 41, 10 32 Z" fill="#3b1d68" stroke="#facc15" stroke-width="3"/>
+                        <path d="M24 28 C52 21, 108 21, 136 28" stroke="#fde047" stroke-width="2.5" stroke-linecap="round" fill="none" opacity="0.8"/>
+                        <polygon points="80,23 85,28 80,33 75,28" fill="#38bdf8" stroke="#fef08a" stroke-width="1.2"/>
+                    </svg>
+                `;
+
+                const maskEl = cell.querySelector('.mask-entity');
+                maskEl.addEventListener('pointerdown', (e) => {
+                    e.stopPropagation();
+                    handleStrike(i, e.clientX, e.clientY);
+                });
+
+                gameBoard.appendChild(cell);
+
+                state.holes.push({
+                    index: i,
+                    element: maskEl,
+                    isUp: false,
+                    isHit: false,
+                    type: 'weeping',
+                    hideTimeout: null
+                });
+            }
+        }
+
+        /**
+         * Появление маски из портала
+         */
+        function spawnMask() {
+            if (!state.isPlaying) return;
+
+            const config = DIFFICULTIES[state.difficulty];
+            const activeCount = state.holes.filter(h => h.isUp).length;
+            if (activeCount >= config.maxConcurrent) return;
+
+            const freeHoles = state.holes.filter(h => !h.isUp);
+            if (freeHoles.length === 0) return;
+
+            const hole = freeHoles[Math.floor(Math.random() * freeHoles.length)];
+            const hasActiveAnon = state.holes.some(h => h.isUp && h.type === 'anonymous');
+
+            const roll = Math.random();
+            let type = 'weeping';
+
+            // Маска Анонимуса появляется редко (~6-8%) и не чаще одного раза за серию
+            if (!state.lastSpawnWasAnon && !hasActiveAnon && roll < config.anonChance) {
+                type = 'anonymous';
+                state.lastSpawnWasAnon = true;
+            } else {
+                state.lastSpawnWasAnon = false;
+                if (roll < config.anonChance + config.stoicChance) {
+                    type = 'stoic';
+                }
+            }
+
+            hole.type = type;
+            hole.isUp = true;
+            hole.isHit = false;
+            hole.element.innerHTML = type === 'anonymous'
+                ? getAnonymousMaskSVG()
+                : getAntiqueMaskSVG(type, false);
+            hole.element.classList.remove('bonked', 'weeping-anim');
+
+            requestAnimationFrame(() => {
+                hole.element.classList.add('up');
+                if (type === 'weeping') {
+                    hole.element.classList.add('weeping-anim');
+                }
+            });
+
+            sound.playPop();
+
+            const stayMs = Math.floor(
+                Math.random() * (config.maxShowTime - config.minShowTime + 1) + config.minShowTime
+            );
+
+            clearTimeout(hole.hideTimeout);
+            hole.hideTimeout = setTimeout(() => {
+                hideMask(hole.index);
+            }, stayMs);
+        }
+
+        /**
+         * Скрытие маски обратно в постамент
+         */
+        function hideMask(index) {
+            const hole = state.holes[index];
+            if (!hole || !hole.isUp) return;
+
+            hole.element.classList.remove('up', 'weeping-anim');
+            clearTimeout(hole.hideTimeout);
+
+            setTimeout(() => {
+                hole.isUp = false;
+                hole.isHit = false;
+                hole.element.classList.remove('bonked');
+            }, 190);
+        }
+
+        /**
+         * Удар молотком по маске
+         */
+        function handleStrike(index, clientX, clientY) {
+            if (!state.isPlaying) return;
+
+            triggerHammerSwing(clientX, clientY);
+
+            const hole = state.holes[index];
+            if (!hole.isUp || hole.isHit) return;
+
+            hole.isHit = true;
+            clearTimeout(hole.hideTimeout);
+
+            // Встряска поля
+            gameBoard.classList.remove('shake-effect');
+            void gameBoard.offsetWidth;
+            gameBoard.classList.add('shake-effect');
+
+            if (hole.type === 'anonymous') {
+                // КРИТИЧЕСКАЯ ОШИБКА: Удар по маске Анонимуса обнуляет весь баланс!
+                sound.playLiquidation();
+                state.score = 0;
+                state.combo = 0;
+                updateHud();
+
+                gameBoard.classList.remove('penalty-flash');
+                void gameBoard.offsetWidth;
+                gameBoard.classList.add('penalty-flash');
+
+                spawnPhrasePopup(clientX, clientY, 'ЛИКВИДАЦИЯ! БАЛАНС 0!', '#ef4444', true);
+                spawnGoldParticles(clientX, clientY, ['#ef4444', '#ffffff', '#090d16', '#facc15']);
+                hideMask(index);
+            } else if (hole.type === 'stoic') {
+                // ОШИБКА: Удар по спокойному дзен-холдеру
+                sound.playPenalty();
+                state.score = Math.max(0, state.score - 2);
+                state.combo = 0;
+                updateHud();
+
+                gameBoard.classList.remove('penalty-flash');
+                void gameBoard.offsetWidth;
+                gameBoard.classList.add('penalty-flash');
+
+                spawnPhrasePopup(clientX, clientY, 'Не трогай дзен-холдера! -2', '#f87171');
+                spawnGoldParticles(clientX, clientY, ['#ef4444', '#fca5a5', '#7f1d1d']);
+                hideMask(index);
+            } else {
+                // УСПЕХ: Удар по плачущей маске
+                state.combo += 1;
+                if (state.combo > state.maxCombo) state.maxCombo = state.combo;
+
+                const bonus = state.combo >= 4 ? 2 : 1;
+                state.score += bonus;
+                state.hits += 1;
+                updateHud();
+
+                sound.playHitWeeping(state.combo);
+                hole.element.innerHTML = getAntiqueMaskSVG('weeping', true);
+                hole.element.classList.remove('weeping-anim');
+
+                const popupText = bonus > 1
+                    ? `Не хнычь холдер Gram! +${bonus} 🔥`
+                    : 'Не хнычь холдер Gram! +1';
+
+                spawnPhrasePopup(clientX, clientY, popupText, '#fde047');
+                spawnGoldParticles(clientX, clientY, ['#facc15', '#fef08a', '#38bdf8', '#c084fc']);
+
+                setTimeout(() => {
+                    hole.element.classList.add('bonked');
+                    hole.element.classList.remove('up');
+                    setTimeout(() => {
+                        hole.isUp = false;
+                        hole.isHit = false;
+                        hole.element.classList.remove('bonked');
+                    }, 150);
+                }, 150);
+            }
+        }
+
+        /**
+         * Всплывающая фраза «Не хнычь холдер Gram!» или «ЛИКВИДАЦИЯ! БАЛАНС 0!»
+         */
+        function spawnPhrasePopup(x, y, text, color, isLarge = false) {
+            const el = document.createElement('div');
+            el.className = isLarge
+                ? 'phrase-popup text-xl sm:text-3xl font-black px-3 tracking-wide'
+                : 'phrase-popup text-lg sm:text-2xl font-black px-2';
+            // Ограничиваем X, чтобы длинная фраза не обрезалась у краев экрана
+            const safeX = Math.max(155, Math.min(window.innerWidth - 155, x));
+            el.style.left = `${safeX}px`;
+            el.style.top = `${Math.max(70, y - 24)}px`;
+            el.style.color = color;
+            el.textContent = text;
+
+            effectsLayer.appendChild(el);
+            setTimeout(() => el.remove(), 950);
+        }
+
+        /**
+         * Золотые и мраморные частицы при ударе
+         */
+        function spawnGoldParticles(x, y, colors) {
+            const count = 11;
+            for (let i = 0; i < count; i++) {
+                const p = document.createElement('div');
+                const size = Math.random() * 9 + 5;
+                const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+                const dist = Math.random() * 68 + 32;
+                const dx = Math.cos(angle) * dist;
+                const dy = Math.sin(angle) * dist;
+
+                p.style.position = 'fixed';
+                p.style.left = `${x}px`;
+                p.style.top = `${y}px`;
+                p.style.width = `${size}px`;
+                p.style.height = `${size}px`;
+                p.style.backgroundColor = colors[i % colors.length];
+                p.style.borderRadius = i % 2 === 0 ? '50%' : '2px';
+                p.style.border = '1.5px solid #180c2e';
+                p.style.pointerEvents = 'none';
+                p.style.zIndex = '55';
+                p.style.transition = 'transform 0.45s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.45s ease-out';
+
+                effectsLayer.appendChild(p);
+
+                requestAnimationFrame(() => {
+                    p.style.transform = `translate(${dx}px, ${dy}px) rotate(${Math.random() * 360}deg) scale(0.25)`;
+                    p.style.opacity = '0';
+                });
+
+                setTimeout(() => p.remove(), 460);
+            }
+        }
+
+        /**
+         * Управление кастомным банхаммером
+         */
+        let hammerTimeout = null;
+        let isTouch = false;
+
+        function moveHammer(x, y) {
+            customHammer.style.left = `${x - 28}px`;
+            customHammer.style.top = `${y - 52}px`;
+        }
+
+        function triggerHammerSwing(x, y) {
+            if (x !== undefined && y !== undefined) {
+                moveHammer(x, y);
+            }
+            customHammer.classList.remove('hidden');
+            customHammer.style.transform = 'rotate(-58deg) scale(1.1)';
+
+            clearTimeout(hammerTimeout);
+            hammerTimeout = setTimeout(() => {
+                customHammer.style.transform = 'rotate(0deg) scale(1)';
+                if (isTouch) {
+                    setTimeout(() => customHammer.classList.add('hidden'), 120);
+                }
+            }, 110);
+        }
+
+        gameBoard.addEventListener('pointermove', (e) => {
+            if (e.pointerType === 'mouse') {
+                isTouch = false;
+                customHammer.classList.remove('hidden');
+                moveHammer(e.clientX, e.clientY);
+            }
+        });
+
+        gameBoard.addEventListener('pointerleave', () => {
+            if (!isTouch) {
+                customHammer.classList.add('hidden');
+            }
+        });
+
+        gameBoard.addEventListener('pointerdown', (e) => {
+            if (e.pointerType !== 'mouse') isTouch = true;
+            if (state.isPlaying) {
+                sound.playSwing();
+                triggerHammerSwing(e.clientX, e.clientY);
+            }
+        });
+
+        /**
+         * Старт и окончание раунда
+         */
+        function getRankTitle(score) {
+            if (score >= 45) return 'Верховный Оракул TON 👑';
+            if (score >= 28) return 'Алмазный Холдер 💎';
+            if (score >= 15) return 'Укротитель Паникеров 🔨';
+            return 'Начинающий Дзен-Холдер 🏛️';
+        }
+
+        function startGame() {
+            sound.init();
+            state.score = 0;
+            state.hits = 0;
+            state.combo = 0;
+            state.maxCombo = 1;
+            state.timeLeft = 30;
+            state.isPlaying = true;
+            state.lastSpawnWasAnon = false;
+
+            updateHud();
+            timerDisplay.textContent = '30';
+            timerDisplay.parentElement.classList.remove('animate-pulse');
+
+            overlayScreen.classList.add('hidden');
+            roundStats.classList.add('hidden');
+            newRecordBadge.classList.add('hidden');
+
+            state.holes.forEach(h => hideMask(h.index));
+
+            const config = DIFFICULTIES[state.difficulty];
+
+            clearInterval(state.spawnTimer);
+            spawnMask();
+            state.spawnTimer = setInterval(spawnMask, config.spawnInterval);
+
+            clearInterval(state.countdownTimer);
+            state.countdownTimer = setInterval(() => {
+                state.timeLeft -= 1;
+                timerDisplay.textContent = state.timeLeft;
+
+                if (state.timeLeft <= 10 && state.timeLeft > 0) {
+                    timerDisplay.parentElement.classList.add('animate-pulse');
+                }
+
+                if (state.timeLeft <= 0) {
+                    endGame();
+                }
+            }, 1000);
+        }
+
+        function endGame() {
+            state.isPlaying = false;
+            clearInterval(state.spawnTimer);
+            clearInterval(state.countdownTimer);
+            timerDisplay.parentElement.classList.remove('animate-pulse');
+
+            state.holes.forEach(h => hideMask(h.index));
+            customHammer.classList.add('hidden');
+
+            sound.playGameOver();
+
+            let isNewRecord = false;
+            if (state.score > state.highScore) {
+                state.highScore = state.score;
+                localStorage.setItem('panicHunterHighScore', state.highScore.toString());
+                highscoreDisplay.textContent = state.highScore;
+                isNewRecord = true;
+            }
+
+            overlayEmoji.textContent = isNewRecord ? '🏆🏛️' : '🎭🔨';
+            overlayTitle.textContent = 'СУД ОКОНЧЕН!';
+            overlaySubtitle.textContent = 'Все паникеры получили наставление о стальных нервах.';
+            playerRankEl.textContent = getRankTitle(state.score);
+            finalScoreEl.textContent = state.score;
+            finalHitsEl.textContent = state.hits;
+            finalComboEl.textContent = `x${state.maxCombo}`;
+
+            roundStats.classList.remove('hidden');
+            if (isNewRecord) {
+                newRecordBadge.classList.remove('hidden');
+            }
+
+            startBtn.textContent = 'ИГРАТЬ ЕЩЁ РАЗ!';
+            overlayScreen.classList.remove('hidden');
+        }
+
+        // Переключение сложности
+        diffButtons.forEach(btn => {
+            btn.addEventListener('click', () => {
+                const selected = btn.dataset.diff;
+                state.difficulty = selected;
+
+                diffButtons.forEach(b => {
+                    b.className = 'diff-btn px-2.5 py-1 rounded-xl text-xs font-extrabold border transition bg-purple-900/80 text-purple-200 border-purple-600 hover:border-amber-400 cursor-pointer';
+                });
+
+                const activeMap = {
+                    novice: 'bg-amber-400 text-purple-950 border-amber-200',
+                    holder: 'bg-sky-400 text-purple-950 border-sky-200',
+                    liquidation: 'bg-rose-500 text-white border-rose-300'
+                };
+
+                btn.className = `diff-btn px-2.5 py-1 rounded-xl text-xs font-extrabold border transition shadow-sm cursor-pointer ${activeMap[selected]}`;
+
+                if (state.isPlaying) {
+                    startGame();
+                }
+            });
+        });
+
+        soundToggle.addEventListener('click', () => {
+            sound.enabled = !sound.enabled;
+            soundIcon.textContent = sound.enabled ? '🔊' : '🔇';
+            if (sound.enabled) sound.playPop();
+        });
+
+        startBtn.addEventListener('click', startGame);
+
+        /**
+         * Шуточное подключение TON-кошелька
+         */
+        const tonConnectBtn = document.getElementById('ton-connect-btn');
+        const tonBtnIcon = document.getElementById('ton-btn-icon');
+        const tonBtnText = document.getElementById('ton-btn-text');
+        const tonModal = document.getElementById('ton-modal');
+        const closeTonModal = document.getElementById('close-ton-modal');
+        const tonStepSelect = document.getElementById('ton-step-select');
+        const tonStepLoading = document.getElementById('ton-step-loading');
+        const tonStepConnected = document.getElementById('ton-step-connected');
+        const tonLoadingWallet = document.getElementById('ton-loading-wallet');
+        const walletOptions = document.querySelectorAll('.wallet-option');
+        const disconnectTonBtn = document.getElementById('disconnect-ton-btn');
+        const acceptTonBtn = document.getElementById('accept-ton-btn');
+        const tonToast = document.getElementById('ton-toast');
+        const closeTonToast = document.getElementById('close-ton-toast');
+
+        let isTonConnected = false;
+        let tonToastTimeout = null;
+
+        function showTonDrainToast() {
+            tonToast.classList.remove('hidden');
+            tonToast.classList.add('flex');
+            clearTimeout(tonToastTimeout);
+            tonToastTimeout = setTimeout(() => {
+                tonToast.classList.add('hidden');
+                tonToast.classList.remove('flex');
+            }, 5000);
+        }
+
+        closeTonToast.addEventListener('click', () => {
+            tonToast.classList.add('hidden');
+            tonToast.classList.remove('flex');
+        });
+
+        function openTonModal() {
+            tonModal.classList.remove('hidden');
+            tonModal.classList.add('flex');
+
+            if (isTonConnected) {
+                tonStepSelect.classList.add('hidden');
+                tonStepLoading.classList.add('hidden');
+                tonStepConnected.classList.remove('hidden');
+            } else {
+                tonStepSelect.classList.remove('hidden');
+                tonStepLoading.classList.add('hidden');
+                tonStepConnected.classList.add('hidden');
+            }
+        }
+
+        function closeTonModalFn() {
+            tonModal.classList.add('hidden');
+            tonModal.classList.remove('flex');
+        }
+
+        tonConnectBtn.addEventListener('click', openTonModal);
+        closeTonModal.addEventListener('click', closeTonModalFn);
+        acceptTonBtn.addEventListener('click', closeTonModalFn);
+
+        tonModal.addEventListener('click', (e) => {
+            if (e.target === tonModal) closeTonModalFn();
+        });
+
+        walletOptions.forEach(btn => {
+            btn.addEventListener('click', () => {
+                const wallet = btn.dataset.wallet;
+                sound.playPop();
+
+                tonStepSelect.classList.add('hidden');
+                tonStepLoading.classList.remove('hidden');
+                tonLoadingWallet.textContent = `Проверка транзакций в ${wallet}...`;
+
+                setTimeout(() => {
+                    isTonConnected = true;
+                    sound.playLiquidation();
+
+                    tonBtnIcon.textContent = '💸';
+                    tonBtnText.textContent = '0 TON — СДРЕЙНЕНО';
+                    tonConnectBtn.className = 'flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-2xl bg-gradient-to-r from-rose-600 to-red-700 hover:from-rose-500 hover:to-red-600 active:scale-95 text-white font-extrabold text-xs sm:text-sm border border-rose-300/70 shadow-lg transition cursor-pointer';
+
+                    tonStepLoading.classList.add('hidden');
+                    tonStepConnected.classList.remove('hidden');
+                    showTonDrainToast();
+                }, 850);
+            });
+        });
+
+        disconnectTonBtn.addEventListener('click', () => {
+            isTonConnected = false;
+            tonBtnIcon.textContent = '💎';
+            tonBtnText.textContent = 'Connect TON';
+            tonConnectBtn.className = 'flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 active:scale-95 text-white font-extrabold text-xs sm:text-sm border border-sky-300/60 shadow-lg transition cursor-pointer';
+            tonToast.classList.add('hidden');
+            tonToast.classList.remove('flex');
+            closeTonModalFn();
+        });
+
+        window.addEventListener('DOMContentLoaded', () => {
+            createPedestals();
+        });
+    </script>
+</body>
+</html>
